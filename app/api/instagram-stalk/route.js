@@ -1,27 +1,29 @@
 import { NextResponse } from 'next/server';
-import { getInstagramProfile } from '@/lib/instagram-scraper';
+import { getInstagramProfile, extractInstagramUsername } from '@/lib/instagram-scraper';
+
+export const dynamic = 'force-dynamic';
 
 export async function POST(request) {
     try {
-        const { username } = await request.json();
+        const body = await request.json();
+        const rawInput = body?.username;
 
-        if (!username) {
+        if (!rawInput || typeof rawInput !== 'string') {
             return NextResponse.json(
-                { error: 'Username is required' },
+                { error: 'Username or Instagram profile link is required.' },
                 { status: 400 }
             );
         }
 
-        // Validate username format (alphanumeric, dots, underscores)
-        const usernameRegex = /^[a-zA-Z0-9._]+$/;
-        if (!usernameRegex.test(username)) {
+        const username = extractInstagramUsername(rawInput);
+
+        if (!username || !/^[a-z0-9._]{1,30}$/.test(username)) {
             return NextResponse.json(
-                { error: 'Invalid username format' },
+                { error: 'Invalid Instagram username or profile link.' },
                 { status: 400 }
             );
         }
 
-        // Fetch profile data
         const profileData = await getInstagramProfile(username);
 
         return NextResponse.json({
@@ -31,7 +33,7 @@ export async function POST(request) {
     } catch (error) {
         console.error('Instagram stalk error:', error);
         return NextResponse.json(
-            { error: error.message || 'Failed to fetch profile' },
+            { error: error.message || 'Failed to fetch Instagram profile.' },
             { status: 500 }
         );
     }
