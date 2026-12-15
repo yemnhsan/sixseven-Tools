@@ -5,6 +5,7 @@ import Header from '@/components/Header';
 import Footer from '@/components/Footer';
 import GlobalClickLoader from '@/components/GlobalClickLoader';
 import DownloadProgressToast from '@/components/DownloadProgressToast';
+import ExtensionPrompt from '@/components/ExtensionPrompt';
 
 const inter = Inter({
     subsets: ['latin'],
@@ -27,9 +28,9 @@ const jetbrainsMono = JetBrains_Mono({
 });
 
 export const metadata = {
-    title: 'SixSeven Tools (67) — Weird name. Seriously sharp web utilities.',
+    title: 'SixSeven Tools — Smart Everyday Web Utilities',
     description:
-        'Fast, privacy-first web utilities: resize photos & signatures to exact KB/MB, remove watermarks, download social media videos, and inspect Instagram — zero sign-up required.',
+        'Fast, everyday web utilities: resize photos & signatures, edit & merge PDFs, remove watermarks & backgrounds, download social media videos, generate QR codes, and more.',
     icons: {
         icon: '/faviconmaybe.png',
         shortcut: '/faviconmaybe.png',
@@ -44,6 +45,7 @@ export default function RootLayout({ children }) {
                 <LanguageProvider>
                     <GlobalClickLoader />
                     <DownloadProgressToast />
+                    <ExtensionPrompt />
                     <div className="min-h-screen flex flex-col">
                         <Header />
                         <main className="flex-grow">

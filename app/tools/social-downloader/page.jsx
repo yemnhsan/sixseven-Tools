@@ -1,10 +1,10 @@
 'use client';
 
-import { useState } from 'react';
+import { useState, useRef } from 'react';
 import Link from 'next/link';
 import { useLanguage } from '@/contexts/LanguageContext';
 import { detectPlatform, isValidUrl, normalizeUrl, formatFileSize } from '@/lib/utils';
-import LoadingSpinner from '@/components/LoadingSpinner';
+import { formatBytesCompact, formatEta } from '@/lib/client-download';
 import ErrorMessage from '@/components/ErrorMessage';
 
 /* ─── Official Platform Brand SVG Icons ─────────────────────────────────── */
@@ -104,6 +104,10 @@ export default function SocialDownloaderPage() {
     const [successInfo, setSuccessInfo] = useState(null);
     const [detectedPlatform, setDetectedPlatform] = useState(null);
 
+    // Live download progress state (% done, MB done / total MB, speed, ETA, elapsed)
+    const [progressState, setProgressState] = useState(null);
+    const elapsedTimerRef = useRef(null);
+
     const updateUrl = (raw) => {
         setUrl(raw);
         setError('');
@@ -153,53 +157,141 @@ export default function SocialDownloaderPage() {
         setLoading(true);
         setError('');
         setSuccessInfo(null);
+        const startedAt = performance.now();
+
+        setProgressState({
+            percent: 2,
+            title: '',
+            phase: 'Starting download engine…',
+            loadedBytes: 0,
+            totalBytes: 0,
+            speedText: '',
+            etaText: '',
+            elapsedSec: '0.0',
+        });
+
+        clearInterval(elapsedTimerRef.current);
+        elapsedTimerRef.current = setInterval(() => {
+            const sec = ((performance.now() - startedAt) / 1000).toFixed(1);
+            setProgressState((prev) => (prev ? { ...prev, elapsedSec: sec } : prev));
+        }, 200);
 
         try {
-            const res = await fetch('/api/download', {
+            // Stage 1: Real-time NDJSON progress stream while preparing & merging media
+            const streamRes = await fetch('/api/download/stream', {
                 method: 'POST',
-                headers: {
-                    'Content-Type': 'application/json',
-                },
-                body: JSON.stringify({
-                    url: cleaned,
-                    format,
-                    quality,
-                }),
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ url: cleaned, format, quality }),
             });
 
-            if (!res.ok) {
-                let errMsg = t('errors.generic') || 'Download failed.';
-                const contentType = res.headers.get('content-type') || '';
-                if (contentType.includes('application/json')) {
-                    try {
-                        const data = await res.json();
-                        if (data?.error) errMsg = data.error;
-                    } catch (_) {}
-                } else {
-                    try {
-                        const txt = await res.text();
-                        if (txt && txt.length < 240) errMsg = txt;
-                    } catch (_) {}
-                }
-                throw new Error(errMsg);
+            if (!streamRes.body) {
+                throw new Error('Streaming is unavailable in this browser.');
             }
 
-            let filename = `${platform}_${Date.now()}.${format === 'mp3' ? 'mp3' : 'mp4'}`;
-            const disposition = res.headers.get('Content-Disposition') || '';
-            const utf8Match = disposition.match(/filename\*=UTF-8''([^;]+)/i);
-            const asciiMatch = disposition.match(/filename="([^"]+)"/i);
+            const reader = streamRes.body.getReader();
+            const decoder = new TextDecoder();
+            let buf = '';
+            let readyJob = null;
 
-            if (utf8Match && utf8Match[1]) {
-                try {
-                    filename = decodeURIComponent(utf8Match[1]);
-                } catch (_) {
-                    filename = utf8Match[1];
+            while (true) {
+                const { done, value } = await reader.read();
+                if (done) break;
+                buf += decoder.decode(value, { stream: true });
+                const lines = buf.split('\n');
+                buf = lines.pop() || '';
+
+                for (const line of lines) {
+                    if (!line.trim()) continue;
+                    let evt;
+                    try {
+                        evt = JSON.parse(line);
+                    } catch {
+                        continue;
+                    }
+
+                    if (evt.type === 'error') {
+                        throw new Error(evt.error || 'Failed to prepare media.');
+                    } else if (evt.type === 'meta') {
+                        setProgressState((prev) => (prev ? { ...prev, title: evt.title || prev.title } : prev));
+                    } else if (evt.type === 'progress') {
+                        setProgressState((prev) => ({
+                            ...(prev || {}),
+                            percent: Math.max(prev?.percent || 0, evt.percent || 0),
+                            phase: evt.phase || prev?.phase || 'Downloading…',
+                            loadedBytes: evt.loadedBytes ?? prev?.loadedBytes ?? 0,
+                            totalBytes: evt.totalBytes ?? prev?.totalBytes ?? 0,
+                            speedText: evt.speedText ?? prev?.speedText ?? '',
+                            etaText: evt.etaText ? `~${evt.etaText} left` : prev?.etaText ?? '',
+                        }));
+                    } else if (evt.type === 'ready') {
+                        readyJob = evt;
+                        setProgressState((prev) => ({
+                            ...(prev || {}),
+                            percent: 88,
+                            phase: 'Saving file to your device…',
+                            loadedBytes: 0,
+                            totalBytes: evt.size || 0,
+                            etaText: 'almost done…',
+                        }));
+                    }
                 }
-            } else if (asciiMatch && asciiMatch[1]) {
-                filename = asciiMatch[1];
             }
 
-            const blob = await res.blob();
+            if (!readyJob?.jobId) {
+                throw new Error('Download did not finish cleanly. Please try again.');
+            }
+
+            // Stage 2: Stream prepared file to browser with exact 88% -> 100% byte progress!
+            const fileRes = await fetch(`/api/download/file?id=${encodeURIComponent(readyJob.jobId)}`);
+            if (!fileRes.ok) {
+                const errJson = await fileRes.json().catch(() => ({}));
+                throw new Error(errJson.error || 'Could not save downloaded file.');
+            }
+
+            const totalSize = parseInt(fileRes.headers.get('Content-Length') || String(readyJob.size || 0), 10) || 0;
+            const contentType = fileRes.headers.get('Content-Type') || readyJob.mimeType || 'video/mp4';
+            const filename = readyJob.filename || `${platform}_${Date.now()}.${format}`;
+
+            let blob;
+            if (fileRes.body && typeof fileRes.body.getReader === 'function') {
+                const fileReader = fileRes.body.getReader();
+                const chunks = [];
+                let savedBytes = 0;
+                const transferStart = performance.now();
+                let lastUi = 0;
+
+                while (true) {
+                    const { done, value } = await fileReader.read();
+                    if (done) break;
+                    if (value) {
+                        chunks.push(value);
+                        savedBytes += value.byteLength;
+                        const now = performance.now();
+                        if (now - lastUi > 60 || (totalSize > 0 && savedBytes >= totalSize)) {
+                            lastUi = now;
+                            const dt = Math.max(0.05, (now - transferStart) / 1000);
+                            const bps = savedBytes / dt;
+                            const saveFrac = totalSize > 0 ? Math.min(1, savedBytes / totalSize) : 0.5;
+                            const overallPct = Math.min(99, Math.round(88 + saveFrac * 12));
+                            const eta = totalSize > 0 && bps > 0 ? formatEta((totalSize - savedBytes) / bps) : '';
+
+                            setProgressState((prev) => ({
+                                ...(prev || {}),
+                                percent: overallPct,
+                                phase: 'Saving file to your device…',
+                                loadedBytes: savedBytes,
+                                totalBytes: totalSize,
+                                speedText: bps > 0 ? `${formatBytesCompact(bps)}/s` : '',
+                                etaText: eta,
+                            }));
+                        }
+                    }
+                }
+                blob = new Blob(chunks, { type: contentType });
+            } else {
+                blob = await fileRes.blob();
+            }
+
             if (!blob || blob.size === 0) {
                 throw new Error('Received an empty file. Please verify the link is public.');
             }
@@ -211,16 +303,22 @@ export default function SocialDownloaderPage() {
             document.body.appendChild(link);
             link.click();
             document.body.removeChild(link);
-            setTimeout(() => window.URL.revokeObjectURL(downloadUrl), 5000);
+            setTimeout(() => window.URL.revokeObjectURL(downloadUrl), 8000);
+
+            const totalSeconds = ((performance.now() - startedAt) / 1000).toFixed(1);
 
             setSuccessInfo({
                 filename,
                 size: formatFileSize(blob.size),
+                elapsedSec: totalSeconds,
                 platform,
             });
+            setProgressState(null);
         } catch (err) {
             setError(err.message || 'Failed to download media.');
+            setProgressState(null);
         } finally {
+            clearInterval(elapsedTimerRef.current);
             setLoading(false);
         }
     };
@@ -258,16 +356,78 @@ export default function SocialDownloaderPage() {
                 <form onSubmit={handleDownload} className="tool-card space-y-6">
                     <ErrorMessage message={error} />
 
-                    {successInfo && (
-                        <div className="p-4 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-900 text-sm flex items-start gap-3">
-                            <svg className="w-5 h-5 text-emerald-600 flex-shrink-0 mt-0.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round">
-                                <polyline points="20 6 9 17 4 12" />
-                            </svg>
-                            <div className="min-w-0">
-                                <p className="font-bold">Download started!</p>
-                                <p className="text-xs text-emerald-800 truncate mt-0.5">
-                                    {successInfo.filename} ({successInfo.size})
-                                </p>
+                    {/* Completion Banner */}
+                    {successInfo && !loading && (
+                        <div className="p-4 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-900 text-sm flex items-start justify-between gap-3">
+                            <div className="flex items-start gap-3 min-w-0">
+                                <svg className="w-5 h-5 text-emerald-600 flex-shrink-0 mt-0.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round">
+                                    <polyline points="20 6 9 17 4 12" />
+                                </svg>
+                                <div className="min-w-0">
+                                    <p className="font-bold">100% Downloaded in {successInfo.elapsedSec}s!</p>
+                                    <p className="text-xs text-emerald-800 truncate mt-0.5">
+                                        {successInfo.filename} ({successInfo.size})
+                                    </p>
+                                </div>
+                            </div>
+                            <span className="font-mono-code text-xs font-extrabold px-2.5 py-1 rounded-full bg-emerald-200/70 text-emerald-900 flex-shrink-0">
+                                100%
+                            </span>
+                        </div>
+                    )}
+
+                    {/* LIVE REAL-TIME DOWNLOAD PROGRESS PANEL */}
+                    {loading && progressState && (
+                        <div className="p-4 sm:p-5 rounded-2xl bg-zinc-950 text-white border border-zinc-800 space-y-3 shadow-lg">
+                            <div className="flex items-start justify-between gap-3">
+                                <div className="min-w-0">
+                                    <div className="flex items-center gap-2">
+                                        <span className="w-2 h-2 rounded-full bg-blue-400 animate-ping" />
+                                        <span className="text-xs font-bold text-blue-300 uppercase tracking-wider">
+                                            {progressState.phase}
+                                        </span>
+                                    </div>
+                                    {progressState.title && (
+                                        <p className="text-sm font-semibold text-zinc-100 truncate mt-1">
+                                            {progressState.title}
+                                        </p>
+                                    )}
+                                </div>
+                                <span className="font-mono-code text-2xl sm:text-3xl font-extrabold text-white tracking-tight flex-shrink-0">
+                                    {progressState.percent}%
+                                </span>
+                            </div>
+
+                            {/* Animated Percentage Bar */}
+                            <div className="w-full h-3 rounded-full bg-white/10 overflow-hidden">
+                                <div
+                                    className="h-full rounded-full transition-all duration-200 ease-out"
+                                    style={{
+                                        width: `${Math.max(3, progressState.percent)}%`,
+                                        background: 'linear-gradient(90deg, #3b82f6 0%, #6366f1 50%, #10b981 100%)',
+                                    }}
+                                />
+                            </div>
+
+                            {/* Live MB Done / Total MB, Speed & Remaining Time */}
+                            <div className="flex flex-wrap items-center justify-between gap-2 text-xs font-mono-code text-zinc-300 pt-0.5">
+                                <span>
+                                    {progressState.totalBytes > 0
+                                        ? `${formatBytesCompact(progressState.loadedBytes)} / ${formatBytesCompact(progressState.totalBytes)}`
+                                        : progressState.loadedBytes > 0
+                                        ? `${formatBytesCompact(progressState.loadedBytes)} downloaded`
+                                        : 'Preparing stream…'}
+                                </span>
+
+                                <div className="flex items-center gap-3 text-zinc-400">
+                                    {progressState.speedText && (
+                                        <span className="text-emerald-400 font-semibold">{progressState.speedText}</span>
+                                    )}
+                                    {progressState.etaText && (
+                                        <span className="text-blue-300 font-semibold">{progressState.etaText}</span>
+                                    )}
+                                    <span>Elapsed: {progressState.elapsedSec}s</span>
+                                </div>
                             </div>
                         </div>
                     )}
@@ -298,6 +458,7 @@ export default function SocialDownloaderPage() {
                                 type="text"
                                 id="url"
                                 value={url}
+                                disabled={loading}
                                 onChange={(e) => updateUrl(e.target.value)}
                                 placeholder="Paste YouTube, TikTok, Instagram, Facebook, Pinterest, or X link…"
                                 className="input-field flex-1"
@@ -305,12 +466,13 @@ export default function SocialDownloaderPage() {
                             />
                             <button
                                 type="button"
+                                disabled={loading}
                                 onClick={handlePasteClick}
-                                className="px-4 rounded-xl border border-zinc-300 bg-white hover:border-zinc-900 text-xs font-bold text-zinc-700 hover:text-zinc-950 transition cursor-pointer whitespace-nowrap"
+                                className="px-4 rounded-xl border border-zinc-300 bg-white hover:border-zinc-900 text-xs font-bold text-zinc-700 hover:text-zinc-950 transition cursor-pointer whitespace-nowrap disabled:opacity-50"
                             >
                                 Paste
                             </button>
-                            {url && (
+                            {url && !loading && (
                                 <button
                                     type="button"
                                     onClick={() => updateUrl('')}
@@ -331,8 +493,9 @@ export default function SocialDownloaderPage() {
                         <div className="grid grid-cols-2 gap-3">
                             <button
                                 type="button"
+                                disabled={loading}
                                 onClick={() => setFormat('mp4')}
-                                className={`p-3.5 rounded-xl border text-left transition cursor-pointer ${
+                                className={`p-3.5 rounded-xl border text-left transition cursor-pointer disabled:opacity-60 ${
                                     format === 'mp4'
                                         ? 'border-blue-600 bg-blue-50/70 shadow-xs'
                                         : 'border-zinc-200 bg-white hover:border-zinc-300'
@@ -346,8 +509,9 @@ export default function SocialDownloaderPage() {
 
                             <button
                                 type="button"
+                                disabled={loading}
                                 onClick={() => setFormat('mp3')}
-                                className={`p-3.5 rounded-xl border text-left transition cursor-pointer ${
+                                className={`p-3.5 rounded-xl border text-left transition cursor-pointer disabled:opacity-60 ${
                                     format === 'mp3'
                                         ? 'border-blue-600 bg-blue-50/70 shadow-xs'
                                         : 'border-zinc-200 bg-white hover:border-zinc-300'
@@ -372,8 +536,9 @@ export default function SocialDownloaderPage() {
                                     <button
                                         key={q.id}
                                         type="button"
+                                        disabled={loading}
                                         onClick={() => setQuality(q.id)}
-                                        className={`p-2.5 rounded-xl border text-center transition cursor-pointer ${
+                                        className={`p-2.5 rounded-xl border text-center transition cursor-pointer disabled:opacity-60 ${
                                             quality === q.id
                                                 ? 'border-zinc-950 bg-zinc-950 text-white'
                                                 : 'border-zinc-200 bg-zinc-50 text-zinc-700 hover:border-zinc-300'
@@ -400,9 +565,11 @@ export default function SocialDownloaderPage() {
                         className="btn-primary w-full justify-center py-3.5 text-sm disabled:opacity-50 disabled:cursor-not-allowed"
                     >
                         {loading ? (
-                            <span className="flex items-center justify-center gap-2.5">
-                                <LoadingSpinner size="sm" />
-                                <span>Fetching &amp; converting media… this may take a few seconds</span>
+                            <span className="flex items-center justify-center gap-2">
+                                <span className="w-4 h-4 rounded-full border-2 border-white/30 border-t-white animate-spin" />
+                                <span>
+                                    Downloading… {progressState ? `${progressState.percent}%` : ''}
+                                </span>
                             </span>
                         ) : (
                             <>

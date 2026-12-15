@@ -2,6 +2,7 @@
 
 import { useState, useRef, useEffect, useCallback, useMemo } from 'react';
 import Link from 'next/link';
+import { saveLocalUrlWithProgress } from '@/lib/client-download';
 
 /* ─── Helpers ──────────────────────────────────────────────────────────────── */
 function formatBytes(bytes) {
@@ -801,13 +802,11 @@ export default function PhotoSignatureResizerPage() {
         ? `${(outputMeta.size / (1024 * 1024)).toFixed(2)}MB`
         : `${Math.round(outputMeta.size / 1024)}KB`;
 
-    const a = document.createElement('a');
-    a.href = outputPreview;
-    a.download = `${baseName}-${outputMeta.width}x${outputMeta.height}-${sizeTag}.${ext}`;
-    document.body.appendChild(a);
-    a.click();
-    document.body.removeChild(a);
-    showToast('Downloaded resized image!');
+    saveLocalUrlWithProgress({
+      url: outputPreview,
+      filename: `${baseName}-${outputMeta.width}x${outputMeta.height}-${sizeTag}.${ext}`,
+      size: outputMeta.size || 0,
+    });
   };
 
   const handleCopyOutput = async () => {

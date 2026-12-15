@@ -3,6 +3,7 @@
 import { useState, useRef, useEffect, useCallback } from 'react';
 import Link from 'next/link';
 import LoadingSpinner from '@/components/LoadingSpinner';
+import { saveLocalUrlWithProgress } from '@/lib/client-download';
 
 /* ─── Real Pixel-Level Corner & AI Watermark Detector ─────────────────────── */
 function detectWatermarkRegions(img) {
@@ -546,12 +547,11 @@ export default function WatermarkRemoverPage() {
     const handleDownload = () => {
         if (!processedUrl || !fileInfo) return;
         const base = fileInfo.name.replace(/\.[^.]+$/, '');
-        const link = document.createElement('a');
-        link.href = processedUrl;
-        link.download = `${base}-clean.png`;
-        document.body.appendChild(link);
-        link.click();
-        document.body.removeChild(link);
+        saveLocalUrlWithProgress({
+            url: processedUrl,
+            filename: `${base}-clean.png`,
+            size: 0,
+        });
     };
 
     const handleReset = () => {
