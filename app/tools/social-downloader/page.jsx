@@ -192,6 +192,7 @@ export default function SocialDownloaderPage() {
             const decoder = new TextDecoder();
             let buf = '';
             let readyJob = null;
+            let useDirectStream = false;
 
             while (true) {
                 const { done, value } = await reader.read();
@@ -211,6 +212,13 @@ export default function SocialDownloaderPage() {
 
                     if (evt.type === 'error') {
                         throw new Error(evt.error || 'Failed to prepare media.');
+                    } else if (evt.type === 'direct') {
+                        useDirectStream = true;
+                        setProgressState((prev) => ({
+                            ...(prev || {}),
+                            percent: 12,
+                            phase: `Connecting directly to ${platform}…`,
+                        }));
                     } else if (evt.type === 'meta') {
                         setProgressState((prev) => (prev ? { ...prev, title: evt.title || prev.title } : prev));
                     } else if (evt.type === 'progress') {
@@ -237,20 +245,39 @@ export default function SocialDownloaderPage() {
                 }
             }
 
-            if (!readyJob?.jobId) {
+            if (!useDirectStream && !readyJob?.jobId) {
                 throw new Error('Download did not finish cleanly. Please try again.');
             }
 
-            // Stage 2: Stream prepared file to browser with exact 88% -> 100% byte progress!
-            const fileRes = await fetch(`/api/download/file?id=${encodeURIComponent(readyJob.jobId)}`);
+            // Stage 2: Fetch media stream — either direct from POST /api/download (serverless cloud)
+            // or from prepared /api/download/file?id=... (yt-dlp host) with live byte progress!
+            const fileRes = useDirectStream
+                ? await fetch('/api/download', {
+                      method: 'POST',
+                      headers: { 'Content-Type': 'application/json' },
+                      body: JSON.stringify({ url: cleaned, format, quality }),
+                  })
+                : await fetch(`/api/download/file?id=${encodeURIComponent(readyJob.jobId)}`);
+
             if (!fileRes.ok) {
                 const errJson = await fileRes.json().catch(() => ({}));
-                throw new Error(errJson.error || 'Could not save downloaded file.');
+                throw new Error(errJson.error || 'Could not download media file.');
             }
 
-            const totalSize = parseInt(fileRes.headers.get('Content-Length') || String(readyJob.size || 0), 10) || 0;
-            const contentType = fileRes.headers.get('Content-Type') || readyJob.mimeType || 'video/mp4';
-            const filename = readyJob.filename || `${platform}_${Date.now()}.${format}`;
+            const totalSize = parseInt(fileRes.headers.get('Content-Length') || String(readyJob?.size || 0), 10) || 0;
+            const contentType = fileRes.headers.get('Content-Type') || readyJob?.mimeType || 'video/mp4';
+            const disp = fileRes.headers.get('Content-Disposition') || '';
+            const utf8Match = disp.match(/filename\*=UTF-8''([^;\r\n]+)/i);
+            const asciiMatch = disp.match(/filename="([^"]+)"/i);
+            const headerFilename = utf8Match
+                ? decodeURIComponent(utf8Match[1])
+                : asciiMatch
+                ? asciiMatch[1]
+                : '';
+            const filename = readyJob?.filename || headerFilename || `${platform}_${Date.now()}.${format}`;
+
+            const pctBase = useDirectStream ? 15 : 88;
+            const pctSpan = useDirectStream ? 84 : 12;
 
             let blob;
             if (fileRes.body && typeof fileRes.body.getReader === 'function') {
@@ -271,14 +298,14 @@ export default function SocialDownloaderPage() {
                             lastUi = now;
                             const dt = Math.max(0.05, (now - transferStart) / 1000);
                             const bps = savedBytes / dt;
-                            const saveFrac = totalSize > 0 ? Math.min(1, savedBytes / totalSize) : 0.5;
-                            const overallPct = Math.min(99, Math.round(88 + saveFrac * 12));
+                            const saveFrac = totalSize > 0 ? Math.min(1, savedBytes / totalSize) : 0.55;
+                            const overallPct = Math.min(99, Math.round(pctBase + saveFrac * pctSpan));
                             const eta = totalSize > 0 && bps > 0 ? formatEta((totalSize - savedBytes) / bps) : '';
 
                             setProgressState((prev) => ({
                                 ...(prev || {}),
                                 percent: overallPct,
-                                phase: 'Saving file to your device…',
+                                phase: useDirectStream ? 'Downloading media…' : 'Saving file to your device…',
                                 loadedBytes: savedBytes,
                                 totalBytes: totalSize,
                                 speedText: bps > 0 ? `${formatBytesCompact(bps)}/s` : '',

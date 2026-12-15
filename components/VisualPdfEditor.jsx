@@ -160,11 +160,13 @@ export default function VisualPdfEditor({
     onError,
 }) {
     const pdfDocRef = useRef(null);
+    const renderTaskRef = useRef(null);
     const canvasRef = useRef(null);
     const pageContainerRef = useRef(null);
     const imgInputRef = useRef(null);
     const sigCanvasRef = useRef(null);
 
+    const [docVersion, setDocVersion] = useState(0);
     const [pageCount, setPageCount] = useState(1);
     const [currentPage, setCurrentPage] = useState(1);
     const [zoom, setZoom] = useState(1.15);
@@ -240,10 +242,11 @@ export default function VisualPdfEditor({
 
                 pdfDocRef.current = doc;
                 setPageCount(doc.numPages);
-                setCurrentPage((p) => Math.min(p, doc.numPages));
+                setCurrentPage((p) => Math.max(1, Math.min(p, doc.numPages)));
+                setDocVersion((v) => v + 1);
             } catch (err) {
                 console.error('PDF.js load error:', err);
-                onError?.('Could not render PDF pages. Make sure the file is not password-protected.');
+                onError?.(`Could not render PDF: ${err?.message || 'Make sure the file is not password-protected.'}`);
             } finally {
                 if (!cancelled) setRendering(false);
             }
@@ -261,9 +264,18 @@ export default function VisualPdfEditor({
         const canvas = canvasRef.current;
         if (!doc || !canvas) return;
 
+        // Cancel any in-flight PDF.js canvas render before starting a new one
+        if (renderTaskRef.current) {
+            try {
+                renderTaskRef.current.cancel();
+            } catch (_) {}
+            renderTaskRef.current = null;
+        }
+
         setRendering(true);
         try {
-            const page = await doc.getPage(currentPage);
+            const safePage = Math.max(1, Math.min(currentPage, doc.numPages));
+            const page = await doc.getPage(safePage);
             const baseViewport = page.getViewport({ scale: 1 });
             setPageSize({ width: baseViewport.width, height: baseViewport.height });
 
@@ -278,8 +290,13 @@ export default function VisualPdfEditor({
             canvas.style.height = `${Math.round(baseViewport.height * zoom)}px`;
 
             const ctx = canvas.getContext('2d');
-            ctx.clearRect(0, 0, canvas.width, canvas.height);
-            await page.render({ canvasContext: ctx, viewport }).promise;
+            ctx.fillStyle = '#ffffff';
+            ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+            const task = page.render({ canvasContext: ctx, viewport });
+            renderTaskRef.current = task;
+            await task.promise;
+            renderTaskRef.current = null;
 
             // Extract every text item and merge adjacent spans on the same baseline
             const textContent = await page.getTextContent();
@@ -335,17 +352,20 @@ export default function VisualPdfEditor({
 
             setDetectedTexts(merged);
         } catch (err) {
-            console.error('Render page error:', err);
+            if (err?.name !== 'RenderingCancelledException') {
+                console.error('Render page error:', err);
+                onError?.(`Page render error: ${err?.message || 'Unknown error'}`);
+            }
         } finally {
             setRendering(false);
         }
-    }, [currentPage, zoom]);
+    }, [currentPage, zoom, onError]);
 
     useEffect(() => {
-        if (pdfDocRef.current) {
+        if (docVersion > 0 && pdfDocRef.current) {
             renderCurrentPage();
         }
-    }, [renderCurrentPage, pageCount, pdfBytes]);
+    }, [docVersion, renderCurrentPage]);
 
     // Push undo snapshot before mutating elements
     const commitElements = useCallback((updater) => {

@@ -1,7 +1,7 @@
 import fs from 'fs';
 import os from 'os';
 import path from 'path';
-import { prepareWithYtDlpProgress } from '@/lib/downloaders/ytdlp';
+import { prepareWithYtDlpProgress, isYtDlpAvailable } from '@/lib/downloaders/ytdlp';
 import { downloadMedia } from '@/lib/downloaders';
 import { isValidUrl, detectPlatform, normalizeUrl } from '@/lib/utils';
 
@@ -53,6 +53,13 @@ export async function POST(request) {
             };
 
             try {
+                // On serverless hosts without Python/yt-dlp (e.g. Vercel), tell the client to stream directly
+                // from POST /api/download so there is zero /tmp cross-container mismatch and zero Python error!
+                if (!isYtDlpAvailable()) {
+                    send({ type: 'direct', platform });
+                    return;
+                }
+
                 let meta;
                 try {
                     meta = await prepareWithYtDlpProgress(url, format, quality, platform, (evt) => {
