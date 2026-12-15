@@ -95,8 +95,8 @@ function buildZip(entries) {
     return Buffer.concat([...localParts, centralBuf, eocd]);
 }
 
-export async function GET(request) {
-    const origin = new URL(request.url).origin;
+export async function GET() {
+    const origin = 'https://sixseven.feehab.dev';
 
     const manifest = {
         manifest_version: 3,

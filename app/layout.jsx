@@ -28,9 +28,30 @@ const jetbrainsMono = JetBrains_Mono({
 });
 
 export const metadata = {
-    title: 'SixSeven Tools — Smart Everyday Web Utilities',
+    metadataBase: new URL('https://sixseven.feehab.dev'),
+    title: {
+        default: 'SixSeven Tools',
+        template: '%s — SixSeven Tools',
+    },
     description:
-        'Fast, everyday web utilities: resize photos & signatures, edit & merge PDFs, remove watermarks & backgrounds, download social media videos, generate QR codes, and more.',
+        'Free browser utilities for resizing photos & signatures, editing & merging PDFs, downloading social media videos, removing backgrounds & watermarks, recording screen/audio, and generating QR codes.',
+    alternates: {
+        canonical: 'https://sixseven.feehab.dev',
+    },
+    openGraph: {
+        type: 'website',
+        url: 'https://sixseven.feehab.dev',
+        siteName: 'SixSeven Tools',
+        title: 'SixSeven Tools',
+        description:
+            'Free everyday web utilities for images, PDFs, media downloads, Instagram, audio, and code — no sign-up required.',
+    },
+    twitter: {
+        card: 'summary_large_image',
+        title: 'SixSeven Tools',
+        description:
+            'Free everyday web utilities for images, PDFs, media downloads, Instagram, audio, and code.',
+    },
     icons: {
         icon: '/faviconmaybe.png',
         shortcut: '/faviconmaybe.png',

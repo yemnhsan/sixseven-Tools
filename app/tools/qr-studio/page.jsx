@@ -20,7 +20,7 @@ export default function QrStudioPage() {
 
     // QR content inputs
     const [qrMode, setQrMode] = useState('url');
-    const [urlVal, setUrlVal] = useState('https://sixseventools.com');
+    const [urlVal, setUrlVal] = useState('https://sixseven.feehab.dev');
     const [textVal, setTextVal] = useState('Hello from SixSevenTools!');
     const [wifiSsid, setWifiSsid] = useState('');
     const [wifiPass, setWifiPass] = useState('');
@@ -48,7 +48,7 @@ export default function QrStudioPage() {
     const qrPayload = useMemo(() => {
         switch (qrMode) {
             case 'url':
-                return urlVal.trim() || 'https://sixseventools.com';
+                return urlVal.trim() || 'https://sixseven.feehab.dev';
             case 'wifi':
                 return `WIFI:T:${wifiEnc};S:${wifiSsid.trim()};P:${wifiPass};;`;
             case 'whatsapp': {
