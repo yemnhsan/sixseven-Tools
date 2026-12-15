@@ -73,10 +73,10 @@ function pxToUnit(px, unit, dpi) {
 /* ─── Presets ──────────────────────────────────────────────────────────────── */
 const PRESETS = {
   signature: [
-    { id: 'sig-govt', label: 'Govt Job Signature', w: 300, h: 80, targetKb: 60, format: 'image/jpeg', fit: 'contain', enhance: true },
-    { id: 'sig-form', label: 'Exam Form (140×60)', w: 140, h: 60, targetKb: 20, format: 'image/jpeg', fit: 'contain', enhance: true },
-    { id: 'sig-bank', label: 'Portal / Bank', w: 200, h: 100, targetKb: 50, format: 'image/jpeg', fit: 'contain', enhance: true },
-    { id: 'sig-hd', label: 'Clean HD Signature', w: 600, h: 200, targetKb: 100, format: 'image/png', fit: 'contain', enhance: true },
+    { id: 'sig-govt', label: 'Govt Job Signature', w: 300, h: 80, targetKb: 60, format: 'image/jpeg', fit: 'cover', enhance: true },
+    { id: 'sig-form', label: 'Exam Form (140×60)', w: 140, h: 60, targetKb: 20, format: 'image/jpeg', fit: 'cover', enhance: true },
+    { id: 'sig-bank', label: 'Portal / Bank', w: 200, h: 100, targetKb: 50, format: 'image/jpeg', fit: 'cover', enhance: true },
+    { id: 'sig-hd', label: 'Clean HD Signature', w: 600, h: 200, targetKb: 100, format: 'image/png', fit: 'cover', enhance: true },
   ],
   passport: [
     { id: 'pass-bd', label: 'Govt / Job Photo', w: 300, h: 300, targetKb: 100, format: 'image/jpeg', fit: 'cover' },
@@ -88,19 +88,19 @@ const PRESETS = {
     { id: 'photo-hd', label: 'Full HD (1920×1080)', w: 1920, h: 1080, targetKb: 500, format: 'image/jpeg', fit: 'cover' },
     { id: 'photo-sq', label: 'Profile / Square', w: 800, h: 800, targetKb: 200, format: 'image/jpeg', fit: 'cover' },
     { id: 'photo-web', label: 'Web Optimized', w: 1280, h: 720, targetKb: 150, format: 'image/webp', fit: 'cover' },
-    { id: 'photo-1mb', label: 'Under 1 MB', w: null, h: null, targetKb: 1024, format: 'image/jpeg', fit: 'contain' },
+    { id: 'photo-1mb', label: 'Under 1 MB', w: null, h: null, targetKb: 1024, format: 'image/jpeg', fit: 'cover' },
   ],
   screenshot: [
-    { id: 'ss-web', label: 'Crisp WebP (<300 KB)', w: null, h: null, targetKb: 300, format: 'image/webp', fit: 'contain' },
-    { id: 'ss-hd', label: '1280px Wide', w: 1280, h: null, targetKb: 250, format: 'image/webp', fit: 'contain' },
-    { id: 'ss-jpg', label: 'Lightweight JPG', w: null, h: null, targetKb: 200, format: 'image/jpeg', fit: 'contain' },
-    { id: 'ss-1mb', label: 'Under 1 MB PNG/JPG', w: null, h: null, targetKb: 1024, format: 'image/jpeg', fit: 'contain' },
+    { id: 'ss-web', label: 'Crisp WebP (<300 KB)', w: null, h: null, targetKb: 300, format: 'image/webp', fit: 'cover' },
+    { id: 'ss-hd', label: '1280px Wide', w: 1280, h: null, targetKb: 250, format: 'image/webp', fit: 'cover' },
+    { id: 'ss-jpg', label: 'Lightweight JPG', w: null, h: null, targetKb: 200, format: 'image/jpeg', fit: 'cover' },
+    { id: 'ss-1mb', label: 'Under 1 MB PNG/JPG', w: null, h: null, targetKb: 1024, format: 'image/jpeg', fit: 'cover' },
   ],
   document: [
-    { id: 'doc-a4', label: 'A4 Scan (1240×1754)', w: 1240, h: 1754, targetKb: 300, format: 'image/jpeg', fit: 'contain' },
-    { id: 'doc-200', label: 'Portal Doc (<200 KB)', w: null, h: null, targetKb: 200, format: 'image/jpeg', fit: 'contain' },
-    { id: 'doc-500', label: 'Clear Doc (<500 KB)', w: null, h: null, targetKb: 500, format: 'image/jpeg', fit: 'contain' },
-    { id: 'doc-1mb', label: 'High-Res (<1 MB)', w: null, h: null, targetKb: 1024, format: 'image/jpeg', fit: 'contain' },
+    { id: 'doc-a4', label: 'A4 Scan (1240×1754)', w: 1240, h: 1754, targetKb: 300, format: 'image/jpeg', fit: 'cover' },
+    { id: 'doc-200', label: 'Portal Doc (<200 KB)', w: null, h: null, targetKb: 200, format: 'image/jpeg', fit: 'cover' },
+    { id: 'doc-500', label: 'Clear Doc (<500 KB)', w: null, h: null, targetKb: 500, format: 'image/jpeg', fit: 'cover' },
+    { id: 'doc-1mb', label: 'High-Res (<1 MB)', w: null, h: null, targetKb: 1024, format: 'image/jpeg', fit: 'cover' },
   ],
 };
 
@@ -286,6 +286,8 @@ function renderToCanvas(img, options) {
     targetW,
     targetH,
     fitMode,
+    cropX = 50,
+    cropY = 50,
     bgColor,
     transparentBg,
     rotation,
@@ -334,20 +336,22 @@ function renderToCanvas(img, options) {
 
   if (fitMode === 'stretch') {
     ctx.drawImage(source, 0, 0, out.width, out.height);
-  } else if (fitMode === 'cover') {
-    const scale = Math.max(out.width / effW, out.height / effH);
+  } else if (fitMode === 'contain') {
+    const scale = Math.min(out.width / effW, out.height / effH);
     const drawW = effW * scale;
     const drawH = effH * scale;
     const dx = (out.width - drawW) / 2;
     const dy = (out.height - drawH) / 2;
     ctx.drawImage(source, dx, dy, drawW, drawH);
   } else {
-    // contain
-    const scale = Math.min(out.width / effW, out.height / effH);
+    // Default: 'cover' — edge-to-edge exact pixel fill with ZERO white borders
+    const scale = Math.max(out.width / effW, out.height / effH);
     const drawW = effW * scale;
     const drawH = effH * scale;
-    const dx = (out.width - drawW) / 2;
-    const dy = (out.height - drawH) / 2;
+    const fx = Math.max(0, Math.min(100, cropX)) / 100;
+    const fy = Math.max(0, Math.min(100, cropY)) / 100;
+    const dx = (out.width - drawW) * fx;
+    const dy = (out.height - drawH) * fy;
     ctx.drawImage(source, dx, dy, drawW, drawH);
   }
 
@@ -475,7 +479,9 @@ export default function PhotoSignatureResizerPage() {
   const [widthPx, setWidthPx] = useState(300);
   const [heightPx, setHeightPx] = useState(300);
   const [lockAspect, setLockAspect] = useState(true);
-  const [fitMode, setFitMode] = useState('contain');
+  const [fitMode, setFitMode] = useState('cover');
+  const [cropX, setCropX] = useState(50);
+  const [cropY, setCropY] = useState(50);
   const [outputMime, setOutputMime] = useState('image/jpeg');
   const [manualQuality, setManualQuality] = useState(90);
 
@@ -534,6 +540,9 @@ export default function PhotoSignatureResizerPage() {
         setWidthPx(info.width);
         setHeightPx(info.height);
         setLockAspect(true);
+        setFitMode('cover');
+        setCropX(50);
+        setCropY(50);
         setRotation(0);
         setFlipH(false);
         setFlipV(false);
@@ -653,6 +662,8 @@ export default function PhotoSignatureResizerPage() {
           targetW: Math.max(1, Math.min(8000, widthPx)),
           targetH: Math.max(1, Math.min(8000, heightPx)),
           fitMode,
+          cropX,
+          cropY,
           bgColor,
           transparentBg,
           rotation,
@@ -696,6 +707,8 @@ export default function PhotoSignatureResizerPage() {
     widthPx,
     heightPx,
     fitMode,
+    cropX,
+    cropY,
     bgColor,
     transparentBg,
     rotation,
@@ -792,21 +805,55 @@ export default function PhotoSignatureResizerPage() {
     setHeightPx(widthPx);
   };
 
-  const handleDownload = () => {
-    if (!outputPreview || !outputMeta) return;
+  const handleDownload = async () => {
+    const img = imgElementRef.current;
+    if (!img && !outputMeta?.blob) return;
+
+    let finalBlob = outputMeta?.blob;
+    let finalMime = outputMeta?.mime || outputMime;
+    const finalW = Math.max(1, Math.min(8000, Math.round(widthPx)));
+    const finalH = Math.max(1, Math.min(8000, Math.round(heightPx)));
+
+    // Always ensure the downloaded file matches the exact current selected pixels
+    if (!finalBlob || processing || outputMeta?.width !== finalW || outputMeta?.height !== finalH) {
+      const fresh = await generateResizedBlob(img, {
+        targetW: finalW,
+        targetH: finalH,
+        fitMode,
+        cropX,
+        cropY,
+        bgColor,
+        transparentBg,
+        rotation,
+        flipH,
+        flipV,
+        enhanceSignature,
+        outputMime,
+        useTargetSize,
+        targetBytes,
+        manualQuality,
+      });
+      if (!fresh?.blob) return;
+      finalBlob = fresh.blob;
+      finalMime = fresh.mimeUsed;
+    }
+
     const extMap = { 'image/jpeg': 'jpg', 'image/png': 'png', 'image/webp': 'webp' };
-    const ext = extMap[outputMeta.mime] || 'jpg';
+    const ext = extMap[finalMime] || 'jpg';
     const baseName = (sourceInfo?.name || 'image').replace(/\.[^.]+$/, '');
     const sizeTag =
-      outputMeta.size >= 1024 * 1024
-        ? `${(outputMeta.size / (1024 * 1024)).toFixed(2)}MB`
-        : `${Math.round(outputMeta.size / 1024)}KB`;
+      finalBlob.size >= 1024 * 1024
+        ? `${(finalBlob.size / (1024 * 1024)).toFixed(2)}MB`
+        : `${Math.round(finalBlob.size / 1024)}KB`;
 
+    const freshUrl = URL.createObjectURL(finalBlob);
     saveLocalUrlWithProgress({
-      url: outputPreview,
-      filename: `${baseName}-${outputMeta.width}x${outputMeta.height}-${sizeTag}.${ext}`,
-      size: outputMeta.size || 0,
+      url: freshUrl,
+      filename: `${baseName}-${finalW}x${finalH}-${sizeTag}.${ext}`,
+      size: finalBlob.size || 0,
     });
+    setTimeout(() => URL.revokeObjectURL(freshUrl), 15000);
+    showToast(`Downloaded exact ${finalW}×${finalH} px (${formatBytes(finalBlob.size)})`);
   };
 
   const handleCopyOutput = async () => {
@@ -1277,15 +1324,15 @@ export default function PhotoSignatureResizerPage() {
                   </div>
 
                   {/* Fit Mode */}
-                  <div className="pt-2 border-t border-slate-100">
-                    <span className="block text-xs font-bold text-slate-600 mb-1.5">
-                      Fit Mode (when changing aspect ratio)
+                  <div className="pt-2 border-t border-slate-100 space-y-2.5">
+                    <span className="block text-xs font-bold text-slate-600">
+                      Fit Mode (Zero Borders Default)
                     </span>
                     <div className="grid grid-cols-3 gap-1.5">
                       {[
-                        { id: 'contain', label: 'Contain (Pad)' },
-                        { id: 'cover', label: 'Cover (Crop)' },
-                        { id: 'stretch', label: 'Stretch' },
+                        { id: 'cover', label: 'Fill (No Borders)' },
+                        { id: 'stretch', label: 'Exact Stretch' },
+                        { id: 'contain', label: 'Pad (Borders)' },
                       ].map((m) => (
                         <button
                           key={m.id}
@@ -1301,6 +1348,58 @@ export default function PhotoSignatureResizerPage() {
                         </button>
                       ))}
                     </div>
+
+                    {fitMode === 'cover' && (
+                      <div className="p-2.5 rounded-xl bg-slate-50 border border-slate-200 space-y-2">
+                        <div className="flex items-center justify-between">
+                          <span className="text-[11px] font-bold text-slate-600">Crop Focus</span>
+                          <div className="flex gap-1">
+                            {[
+                              { label: 'Top', x: 50, y: 15 },
+                              { label: 'Center', x: 50, y: 50 },
+                              { label: 'Bottom', x: 50, y: 85 },
+                            ].map((p) => (
+                              <button
+                                key={p.label}
+                                type="button"
+                                onClick={() => { setCropX(p.x); setCropY(p.y); }}
+                                className={`px-2 py-0.5 rounded text-[10px] font-bold cursor-pointer ${
+                                  cropX === p.x && cropY === p.y
+                                    ? 'bg-blue-600 text-white'
+                                    : 'bg-white border border-slate-200 text-slate-600'
+                                }`}
+                              >
+                                {p.label}
+                              </button>
+                            ))}
+                          </div>
+                        </div>
+                        <div className="grid grid-cols-2 gap-2">
+                          <label className="text-[10px] font-semibold text-slate-500">
+                            Horizontal: {cropX}%
+                            <input
+                              type="range"
+                              min="0"
+                              max="100"
+                              value={cropX}
+                              onChange={(e) => setCropX(Number(e.target.value))}
+                              className="w-full accent-blue-600"
+                            />
+                          </label>
+                          <label className="text-[10px] font-semibold text-slate-500">
+                            Vertical: {cropY}%
+                            <input
+                              type="range"
+                              min="0"
+                              max="100"
+                              value={cropY}
+                              onChange={(e) => setCropY(Number(e.target.value))}
+                              className="w-full accent-blue-600"
+                            />
+                          </label>
+                        </div>
+                      </div>
+                    )}
                   </div>
                 </div>
 

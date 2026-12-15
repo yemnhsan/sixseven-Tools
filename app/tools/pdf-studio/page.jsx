@@ -2,9 +2,19 @@
 
 import { useState, useRef, useEffect } from 'react';
 import Link from 'next/link';
+import dynamic from 'next/dynamic';
 import { PDFDocument, rgb, StandardFonts, degrees } from 'pdf-lib';
 import LoadingSpinner from '@/components/LoadingSpinner';
 import { saveLocalUrlWithProgress, formatBytesCompact } from '@/lib/client-download';
+
+const VisualPdfEditor = dynamic(() => import('@/components/VisualPdfEditor'), {
+    ssr: false,
+    loading: () => (
+        <div className="bg-white border border-zinc-200 rounded-2xl p-12 text-center text-sm font-semibold text-zinc-500">
+            Loading interactive PDF editor…
+        </div>
+    ),
+});
 
 function hexToRgbNorm(hex) {
     const clean = (hex || '#0f172a').replace('#', '');
@@ -535,7 +545,7 @@ export default function PdfStudioPage() {
 
     return (
         <div className="min-h-screen py-8 sm:py-12 px-4 sm:px-6" style={{ background: 'var(--bg-base)' }}>
-            <div className="max-w-6xl mx-auto">
+            <div className="max-w-7xl mx-auto">
                 {/* Back */}
                 <div className="mb-6">
                     <Link
@@ -556,7 +566,7 @@ export default function PdfStudioPage() {
                         PDF <span className="gradient-text">Studio</span>
                     </h1>
                     <p className="text-sm sm:text-base text-zinc-600">
-                        Edit text, sign, stamp images, watermark, rotate pages, merge multiple PDFs, split page ranges, and optimize file size—right in your browser.
+                        Click any text on a PDF to edit it in-place (English &amp; বাংলা), drag &amp; resize stamps, signatures, photos, whiteout, or merge, split, and compress PDFs.
                     </p>
                 </div>
 
@@ -612,10 +622,10 @@ export default function PdfStudioPage() {
                                 </svg>
                             </div>
                             <h2 className="font-display text-xl font-bold text-zinc-950 mb-1.5">
-                                Open a PDF to Edit, Sign, or Annotate
+                                Open a PDF to Edit Directly on the Page
                             </h2>
                             <p className="text-xs sm:text-sm text-zinc-500 mb-6">
-                                Add text, draw your signature, insert photos/stamps, rotate/delete pages, or start from a blank A4 sheet.
+                                Click any existing text to edit (English &amp; বাংলা), drag stamps/signatures/photos anywhere, whiteout, highlight, or start from a blank A4 sheet.
                             </p>
                             <div className="flex flex-wrap justify-center gap-3">
                                 <label className="btn-primary px-6 py-2.5 cursor-pointer">
@@ -637,372 +647,17 @@ export default function PdfStudioPage() {
                             </div>
                         </div>
                     ) : (
-                        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
-                            {/* Left Editing Controls */}
-                            <div className="lg:col-span-5 bg-white rounded-2xl border border-zinc-200 p-5 shadow-xs space-y-5">
-                                {/* Top File + Page Picker */}
-                                <div className="flex items-center justify-between gap-2 pb-3 border-b border-zinc-100">
-                                    <div className="min-w-0">
-                                        <p className="text-sm font-bold text-zinc-950 truncate">{editorName}</p>
-                                        <p className="text-[11px] font-mono-code text-zinc-500">
-                                            {editorPageCount} page(s) · {formatBytesCompact(editorBytes.byteLength)}
-                                        </p>
-                                    </div>
-                                    <div className="flex items-center gap-1.5">
-                                        <button
-                                            type="button"
-                                            disabled={editorHistory.length === 0 || busy}
-                                            onClick={handleUndo}
-                                            className="px-2.5 py-1.5 rounded-lg text-xs font-bold border border-zinc-200 bg-zinc-50 hover:bg-zinc-100 text-zinc-700 disabled:opacity-40 cursor-pointer"
-                                        >
-                                            ↶ Undo
-                                        </button>
-                                        <button
-                                            type="button"
-                                            onClick={() => {
-                                                setEditorBytes(null);
-                                                setEditorHistory([]);
-                                            }}
-                                            className="px-2.5 py-1.5 rounded-lg text-xs font-bold border border-rose-200 bg-rose-50 text-rose-600 cursor-pointer"
-                                        >
-                                            Close
-                                        </button>
-                                    </div>
-                                </div>
-
-                                {/* Target Page Selector */}
-                                <div className="flex items-center justify-between gap-3">
-                                    <span className="text-xs font-bold text-zinc-700">Target Page</span>
-                                    <div className="flex items-center gap-1.5">
-                                        <button
-                                            type="button"
-                                            disabled={targetPage <= 1}
-                                            onClick={() => setTargetPage((p) => Math.max(1, p - 1))}
-                                            className="w-7 h-7 rounded-lg border border-zinc-200 bg-zinc-50 font-bold text-xs cursor-pointer disabled:opacity-40"
-                                        >
-                                            −
-                                        </button>
-                                        <span className="font-mono-code text-xs font-bold px-2">
-                                            {targetPage} / {editorPageCount}
-                                        </span>
-                                        <button
-                                            type="button"
-                                            disabled={targetPage >= editorPageCount}
-                                            onClick={() => setTargetPage((p) => Math.min(editorPageCount, p + 1))}
-                                            className="w-7 h-7 rounded-lg border border-zinc-200 bg-zinc-50 font-bold text-xs cursor-pointer disabled:opacity-40"
-                                        >
-                                            +
-                                        </button>
-                                    </div>
-                                </div>
-
-                                {/* Sub-tool Selector */}
-                                <div className="grid grid-cols-5 gap-1 bg-zinc-100 p-1 rounded-xl">
-                                    {[
-                                        { id: 'text', label: 'Text' },
-                                        { id: 'signature', label: 'Sign' },
-                                        { id: 'image', label: 'Image' },
-                                        { id: 'watermark', label: 'Mark' },
-                                        { id: 'pages', label: 'Pages' },
-                                    ].map((st) => (
-                                        <button
-                                            key={st.id}
-                                            type="button"
-                                            onClick={() => setEditTool(st.id)}
-                                            className={`py-1.5 rounded-lg text-[11px] font-bold transition cursor-pointer ${
-                                                editTool === st.id ? 'bg-white text-zinc-950 shadow-xs' : 'text-zinc-600'
-                                            }`}
-                                        >
-                                            {st.label}
-                                        </button>
-                                    ))}
-                                </div>
-
-                                {/* Position Sliders (for Text, Signature, Image) */}
-                                {['text', 'signature', 'image'].includes(editTool) && (
-                                    <div className="p-3 rounded-xl bg-zinc-50 border border-zinc-200 space-y-2.5">
-                                        <div className="flex justify-between text-[11px] font-bold text-zinc-600">
-                                            <span>Horizontal Position (X)</span>
-                                            <span>{posX}%</span>
-                                        </div>
-                                        <input
-                                            type="range"
-                                            min="2"
-                                            max="85"
-                                            value={posX}
-                                            onChange={(e) => setPosX(Number(e.target.value))}
-                                            className="w-full accent-blue-600"
-                                        />
-                                        <div className="flex justify-between text-[11px] font-bold text-zinc-600">
-                                            <span>Vertical Position (from bottom)</span>
-                                            <span>{posY}%</span>
-                                        </div>
-                                        <input
-                                            type="range"
-                                            min="4"
-                                            max="92"
-                                            value={posY}
-                                            onChange={(e) => setPosY(Number(e.target.value))}
-                                            className="w-full accent-blue-600"
-                                        />
-                                    </div>
-                                )}
-
-                                {/* TEXT TOOL */}
-                                {editTool === 'text' && (
-                                    <div className="space-y-3">
-                                        <input
-                                            type="text"
-                                            value={textContent}
-                                            onChange={(e) => setTextContent(e.target.value)}
-                                            placeholder="Type text to stamp onto PDF…"
-                                            className="input-field py-2 text-sm"
-                                        />
-                                        <div className="flex items-center gap-3">
-                                            <label className="text-xs font-bold text-zinc-600 flex items-center gap-2 flex-1">
-                                                Size:
-                                                <input
-                                                    type="number"
-                                                    min="8"
-                                                    max="72"
-                                                    value={textSize}
-                                                    onChange={(e) => setTextSize(Number(e.target.value))}
-                                                    className="input-field py-1.5 w-20 text-xs font-bold"
-                                                />
-                                            </label>
-                                            <label className="text-xs font-bold text-zinc-600 flex items-center gap-2">
-                                                Color:
-                                                <input
-                                                    type="color"
-                                                    value={textColor}
-                                                    onChange={(e) => setTextColor(e.target.value)}
-                                                    className="w-8 h-8 rounded border border-zinc-300 cursor-pointer"
-                                                />
-                                            </label>
-                                        </div>
-                                        <button
-                                            type="button"
-                                            disabled={busy}
-                                            onClick={handleAddText}
-                                            className="btn-primary w-full justify-center py-2.5 text-xs"
-                                        >
-                                            Add Text to Page {targetPage}
-                                        </button>
-
-                                        <div className="pt-2 border-t border-zinc-100">
-                                            <p className="text-[11px] font-bold text-zinc-400 uppercase mb-2">
-                                                Quick Stamps
-                                            </p>
-                                            <div className="flex flex-wrap gap-1.5">
-                                                {[
-                                                    { label: 'APPROVED', color: '#059669' },
-                                                    { label: 'CONFIDENTIAL', color: '#e11d48' },
-                                                    { label: 'PAID', color: '#2563eb' },
-                                                    { label: 'DRAFT', color: '#d97706' },
-                                                ].map((st) => (
-                                                    <button
-                                                        key={st.label}
-                                                        type="button"
-                                                        disabled={busy}
-                                                        onClick={() => handleAddStamp(st.label, st.color)}
-                                                        className="px-2.5 py-1 rounded-lg text-[11px] font-extrabold border cursor-pointer"
-                                                        style={{ color: st.color, borderColor: `${st.color}44`, background: `${st.color}0D` }}
-                                                    >
-                                                        {st.label}
-                                                    </button>
-                                                ))}
-                                            </div>
-                                        </div>
-                                    </div>
-                                )}
-
-                                {/* SIGNATURE TOOL */}
-                                {editTool === 'signature' && (
-                                    <div className="space-y-3">
-                                        <div className="flex items-center justify-between">
-                                            <span className="text-xs font-bold text-zinc-700">Draw Your Signature</span>
-                                            <div className="flex items-center gap-1.5">
-                                                {['#0f172a', '#1d4ed8', '#dc2626'].map((c) => (
-                                                    <button
-                                                        key={c}
-                                                        type="button"
-                                                        onClick={() => setSigColor(c)}
-                                                        className={`w-5 h-5 rounded-full cursor-pointer border-2 ${
-                                                            sigColor === c ? 'border-zinc-950 scale-110' : 'border-white'
-                                                        }`}
-                                                        style={{ background: c }}
-                                                        aria-label={`Ink ${c}`}
-                                                    />
-                                                ))}
-                                                <button
-                                                    type="button"
-                                                    onClick={clearSigPad}
-                                                    className="ml-2 text-xs font-semibold text-rose-600 hover:underline cursor-pointer"
-                                                >
-                                                    Clear
-                                                </button>
-                                            </div>
-                                        </div>
-                                        <canvas
-                                            ref={sigCanvasRef}
-                                            width={440}
-                                            height={160}
-                                            onMouseDown={startSigDraw}
-                                            onMouseMove={moveSigDraw}
-                                            onMouseUp={() => setIsDrawingSig(false)}
-                                            onMouseLeave={() => setIsDrawingSig(false)}
-                                            onTouchStart={startSigDraw}
-                                            onTouchMove={moveSigDraw}
-                                            onTouchEnd={() => setIsDrawingSig(false)}
-                                            className="w-full h-36 rounded-xl border border-zinc-300 bg-white cursor-crosshair touch-none"
-                                        />
-                                        <button
-                                            type="button"
-                                            disabled={busy || !hasSigInk}
-                                            onClick={handleStampSignature}
-                                            className="btn-primary w-full justify-center py-2.5 text-xs disabled:opacity-50"
-                                        >
-                                            Stamp Signature on Page {targetPage}
-                                        </button>
-                                    </div>
-                                )}
-
-                                {/* IMAGE INSERT TOOL */}
-                                {editTool === 'image' && (
-                                    <div className="space-y-3 text-center">
-                                        <label className="block p-6 rounded-xl border-2 border-dashed border-zinc-300 hover:border-blue-500 cursor-pointer transition">
-                                            <span className="text-xs font-bold text-zinc-700 block">
-                                                Click to insert PNG or JPG onto Page {targetPage}
-                                            </span>
-                                            <span className="text-[11px] text-zinc-400">
-                                                Great for passport photos, scanned signatures, or logos
-                                            </span>
-                                            <input
-                                                type="file"
-                                                accept="image/png,image/jpeg"
-                                                className="hidden"
-                                                onChange={(e) => handleEmbedImage(e.target.files?.[0])}
-                                            />
-                                        </label>
-                                    </div>
-                                )}
-
-                                {/* WATERMARK & PAGE NUMBERS */}
-                                {editTool === 'watermark' && (
-                                    <div className="space-y-3">
-                                        <input
-                                            type="text"
-                                            value={watermarkText}
-                                            onChange={(e) => setWatermarkText(e.target.value)}
-                                            placeholder="Watermark text (e.g. CONFIDENTIAL)"
-                                            className="input-field py-2 text-sm"
-                                        />
-                                        <div className="flex justify-between text-xs font-bold text-zinc-600">
-                                            <span>Opacity</span>
-                                            <span>{Math.round(watermarkOpacity * 100)}%</span>
-                                        </div>
-                                        <input
-                                            type="range"
-                                            min="0.06"
-                                            max="0.5"
-                                            step="0.02"
-                                            value={watermarkOpacity}
-                                            onChange={(e) => setWatermarkOpacity(Number(e.target.value))}
-                                            className="w-full accent-blue-600"
-                                        />
-                                        <button
-                                            type="button"
-                                            disabled={busy}
-                                            onClick={handleApplyWatermark}
-                                            className="btn-primary w-full justify-center py-2.5 text-xs"
-                                        >
-                                            Apply Diagonal Watermark (All Pages)
-                                        </button>
-                                        <button
-                                            type="button"
-                                            disabled={busy}
-                                            onClick={handleAddPageNumbers}
-                                            className="w-full py-2.5 rounded-xl border border-zinc-300 bg-white hover:border-zinc-900 text-xs font-bold text-zinc-800 cursor-pointer"
-                                        >
-                                            Add Page Numbers (1 of {editorPageCount})
-                                        </button>
-                                    </div>
-                                )}
-
-                                {/* PAGE OPERATIONS */}
-                                {editTool === 'pages' && (
-                                    <div className="grid grid-cols-2 gap-2">
-                                        <button
-                                            type="button"
-                                            disabled={busy}
-                                            onClick={() => handleRotatePage(-90)}
-                                            className="py-2.5 rounded-xl border border-zinc-200 bg-zinc-50 hover:bg-zinc-100 text-xs font-bold cursor-pointer"
-                                        >
-                                            ↺ Rotate 90° Left
-                                        </button>
-                                        <button
-                                            type="button"
-                                            disabled={busy}
-                                            onClick={() => handleRotatePage(90)}
-                                            className="py-2.5 rounded-xl border border-zinc-200 bg-zinc-50 hover:bg-zinc-100 text-xs font-bold cursor-pointer"
-                                        >
-                                            ↻ Rotate 90° Right
-                                        </button>
-                                        <button
-                                            type="button"
-                                            disabled={busy}
-                                            onClick={handleAddBlankPage}
-                                            className="py-2.5 rounded-xl border border-blue-200 bg-blue-50 text-blue-700 hover:bg-blue-100 text-xs font-bold cursor-pointer"
-                                        >
-                                            + Add Blank Page
-                                        </button>
-                                        <button
-                                            type="button"
-                                            disabled={busy || editorPageCount <= 1}
-                                            onClick={handleDeletePage}
-                                            className="py-2.5 rounded-xl border border-rose-200 bg-rose-50 text-rose-600 hover:bg-rose-100 text-xs font-bold cursor-pointer disabled:opacity-40"
-                                        >
-                                            ✕ Delete Page {targetPage}
-                                        </button>
-                                    </div>
-                                )}
-
-                                {/* Save Edited PDF */}
-                                <div className="pt-4 border-t border-zinc-100">
-                                    <button
-                                        type="button"
-                                        disabled={busy || !editorPreviewUrl}
-                                        onClick={() =>
-                                            saveLocalUrlWithProgress({
-                                                url: editorPreviewUrl,
-                                                filename: editorName.replace(/\.pdf$/i, '') + '-edited.pdf',
-                                                size: editorBytes?.byteLength || 0,
-                                            })
-                                        }
-                                        className="btn-dark w-full justify-center py-3 text-sm"
-                                    >
-                                        {busy ? <LoadingSpinner size="sm" /> : 'Download Edited PDF'}
-                                    </button>
-                                </div>
-                            </div>
-
-                            {/* Right Live PDF Preview */}
-                            <div className="lg:col-span-7 bg-white rounded-2xl border border-zinc-200 overflow-hidden shadow-xs">
-                                <div className="px-4 py-2.5 bg-zinc-50 border-b border-zinc-100 flex items-center justify-between text-xs font-bold text-zinc-600">
-                                    <span>Live PDF Preview</span>
-                                    <span className="font-mono-code text-[11px] text-zinc-400">
-                                        {editorPageCount} page(s)
-                                    </span>
-                                </div>
-                                {editorPreviewUrl && (
-                                    <iframe
-                                        src={editorPreviewUrl}
-                                        title="PDF Editor Preview"
-                                        className="w-full h-[640px] bg-zinc-100"
-                                    />
-                                )}
-                            </div>
-                        </div>
+                        <VisualPdfEditor
+                            pdfBytes={editorBytes}
+                            fileName={editorName}
+                            onClose={() => {
+                                setEditorBytes(null);
+                                setEditorHistory([]);
+                            }}
+                            onUpdatePdfBytes={(nextBytes) => setEditorBytes(nextBytes)}
+                            onFlashStatus={flashStatus}
+                            onError={(msg) => setErrorMsg(msg)}
+                        />
                     )
                 )}
 
