@@ -47,6 +47,9 @@
   --gradient-card:    linear-gradient(180deg, #ffffff 0%, #fafafb 100%);
 
   /* Typography */
+  --font-inter:     'Inter', system-ui, -apple-system, sans-serif;
+  --font-display:   'Space Grotesk', 'Inter', system-ui, sans-serif;
+  --font-mono:      'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
   --text-primary:   #09090b;
   --text-secondary: #52525b;
   --text-muted:     #71717a;
