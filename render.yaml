@@ -1,0 +1,19 @@
+services:
+  - type: web
+    name: sixseven-tools
+    runtime: docker
+    plan: starter
+    autoDeploy: true
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: PORT
+        value: 3000
+      - key: YTDLP_PYTHON_BIN
+        value: python3
+      - key: FFMPEG_BIN
+        value: /usr/bin/ffmpeg
+      - key: IG_SESSIONID
+        sync: false
+      - key: IG_CSRFTOKEN
+        sync: false
